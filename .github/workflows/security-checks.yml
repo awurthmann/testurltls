@@ -1,0 +1,39 @@
+name: Security checks
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  security-checks:
+    name: C# syntax checks
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate C# syntax without building the legacy project
+        shell: pwsh
+        run: |
+          Add-Type -Path (Join-Path $PSHOME 'Microsoft.CodeAnalysis.dll')
+          Add-Type -Path (Join-Path $PSHOME 'Microsoft.CodeAnalysis.CSharp.dll')
+          $files = @(Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Recurse -File -Filter '*.cs')
+          if ($files.Count -eq 0) { throw "No C# source files found" }
+          $failed = $false
+          foreach ($file in $files) {
+            $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($file.FullName))
+            $diagnostics = @($tree.GetDiagnostics() | Where-Object { $_.Severity -eq 'Error' })
+            if ($diagnostics.Count -gt 0) {
+              Write-Host "Syntax errors in $($file.FullName)"
+              $diagnostics | ForEach-Object { Write-Host $_.ToString() }
+              $failed = $true
+            }
+          }
+          if ($failed) { throw "C# syntax errors detected" }
